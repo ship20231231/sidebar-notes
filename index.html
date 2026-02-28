@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+
+<html lang="zh-TW">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Sidebar Notes</title>
+
+    <style>
+
+        body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #2d2d2d; color: #ccc; font-family: sans-serif; }
+
+        #app { display: flex; flex-direction: column; height: 100vh; }
+
+        #toolbar { padding: 8px; background: #1e1e1e; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #444; }
+
+        textarea { flex: 1; background: #2d2d2d; color: #e0e0e0; border: none; padding: 15px; font-size: 16px; resize: none; outline: none; line-height: 1.6; }
+
+        button { background: #444; color: white; border: none; padding: 5px 10px; cursor: pointer; border-radius: 4px; }
+
+        button:hover { background: #555; }
+
+        #status { font-size: 12px; color: #888; margin-left: 10px; }
+
+        .setup-box { padding: 20px; }
+
+        input { display: block; width: 90%; margin-bottom: 10px; padding: 8px; background: #333; border: 1px solid #555; color: white; }
+
+    </style>
+
+</head>
+
+<body>
+
+
+
+<div id="app">
+
+    <div id="setup" class="setup-box" style="display:none;">
+
+        <h3>連線設定</h3>
+
+        <p>請輸入 GitHub 資訊以啟用同步：</p>
+
+        <input type="text" id="inputToken" placeholder="GitHub Token (ghp_...)">
+
+        <input type="text" id="inputGistId" placeholder="Gist ID (網址最後那串)">
+
+        <button onclick="saveConfig()">開始使用</button>
+
+        <p style="font-size:12px; color:#aaa;">資訊僅儲存於瀏覽器 LocalStorage，不會上傳給第三方。</p>
+
+    </div>
+
+
+
+    <div id="editor" style="display:none; height:100%; flex-direction:column;">
+
+        <div id="toolbar">
+
+            <div>
+
+                <button onclick="pushToGist()">手動儲存</button>
+
+                <span id="status">準備就緒</span>
+
+            </div>
+
+            <button onclick="clearConfig()" style="font-size:10px;">重設</button>
+
+        </div>
+
+        <textarea id="noteArea" placeholder="正在讀取 Gist..."></textarea>
+
+    </div>
+
+</div>
+
+
+
+<script>
+
+    // 你的設定會存在瀏覽器裡，不用每次輸入
+
+    const GITHUB_API = "https://api.github.com/gists/";
+
+    let token = localStorage.getItem("gh_token");
+
+    let gistId = localStorage.getItem("gh_gistId");
+
+    const textarea = document.getElementById("noteArea");
+
+    const status = document.getElementById("status");
+
+
+
+    // 初始化
+
+    if (!token || !gistId) {
+
+        document.getElementById("setup").style.display = "block";
+
+    } else {
+
+        document.getElementById("editor").style.display = "flex";
+
+        loadGist();
+
+    }
+
+
+
+    // 儲存設定
+
+    function saveConfig() {
+
+        const t = document.getElementById("inputToken").value.trim();
+
+        const g = document.getElementById("inputGistId").value.trim();
+
+        if(t && g) {
+
+            localStorage.setItem("gh_token", t);
+
+            localStorage.setItem("gh_gistId", g);
+
+            location.reload();
+
+        }
+
+    }
+
+
+
+    // 清除設定
+
+    function clearConfig() {
+
+        if(confirm("確定要登出並清除設定嗎？")) {
+
+            localStorage.clear();
+
+            location.reload();
+
+        }
+
+    }
+
+
+
+    // 從 GitHub 讀取
+
+    async function loadGist() {
+
+        try {
+
+            status.innerText = "讀取中...";
+
+            const res = await fetch(GITHUB_API + gistId, {
+
+                headers: { "Authorization": "token " + token }
+
+            });
+
+            if (!res.ok) throw new Error("讀取失敗，請檢查 Token/ID");
+
+            const data = await res.json();
+
+            // 預設讀取第一個檔案
+
+            const firstFile = Object.values(data.files)[0];
+
+            textarea.value = firstFile.content;
+
+            status.innerText = "已同步最新版本";
+
+        } catch (e) {
+
+            status.innerText = "錯誤: " + e.message;
+
+            alert("讀取失敗，請確認 ID 與 Token 正確");
+
+            localStorage.clear(); // 失敗可能要重設
+
+            location.reload();
+
+        }
+
+    }
+
+
+
+    // 寫入 GitHub
+
+    async function pushToGist() {
+
+        status.innerText = "儲存中...";
+
+        const content = textarea.value;
+
+        try {
+
+            const res = await fetch(GITHUB_API + gistId, {
+
+                method: "PATCH",
+
+                headers: { 
+
+                    "Authorization": "token " + token,
+
+                    "Content-Type": "application/json"
+
+                },
+
+                body: JSON.stringify({
+
+                    files: {
+
+                        "notes.md": { "content": content } // 這裡檔名對應你 Gist 裡的檔名
+
+                    }
+
+                })
+
+            });
+
+            if (!res.ok) throw new Error("儲存失敗");
+
+            status.innerText = "儲存成功 (" + new Date().toLocaleTimeString() + ")";
+
+        } catch (e) {
+
+            status.innerText = "儲存失敗!";
+
+            console.error(e);
+
+        }
+
+    }
+
+
+
+    // 支援 Ctrl+S 存檔
+
+    document.addEventListener("keydown", function(e) {
+
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+
+            e.preventDefault();
+
+            pushToGist();
+
+        }
+
+    });
+
+
+
+    // 簡單的防呆：離開網頁時如果沒存檔（這裡比較難做完美，先做簡單版）
+
+    // 建議養成按 Ctrl+S 的習慣，或者你可以加一個 setInterval 自動呼叫 pushToGist
+
+    // 每 60 秒自動存檔一次
+
+    setInterval(pushToGist, 60000); 
+
+
+
+</script>
+
+</body>
+
+</html>
